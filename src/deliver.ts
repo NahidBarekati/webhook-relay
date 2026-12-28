@@ -1,3 +1,4 @@
+import { post, type Transport } from './http.ts';
 import { ID_HEADER, sign, SIGNATURE_HEADER } from './signature.ts';
 
 export interface Delivery {
@@ -26,7 +27,9 @@ export interface Options {
   /** The wait before the second attempt; it doubles each time. */
   baseDelayMs?: number;
   maxDelayMs?: number;
-  fetch?: typeof fetch;
+  /** Allow http and private addresses. Only for a receiver you run yourself. Default: false. */
+  allowInternal?: boolean;
+  transport?: Transport;
   now?: () => number;
   sleep?: (ms: number) => Promise<unknown>;
   random?: () => number;
@@ -42,7 +45,7 @@ export const backoff = (attempt: number, base: number, max: number, random: () =
 export async function deliver(delivery: Delivery, options: Options = {}): Promise<Outcome> {
   const {
     maxAttempts = 6, timeoutMs = 10_000, baseDelayMs = 1_000, maxDelayMs = 60_000,
-    fetch: send = fetch, now = Date.now, random = Math.random,
+    transport = post, allowInternal = false, now = Date.now, random = Math.random,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = options;
   const attempts: Attempt[] = [];
@@ -50,22 +53,21 @@ export async function deliver(delivery: Delivery, options: Options = {}): Promis
   for (let number = 1; number <= maxAttempts; number++) {
     let retry = true;
     try {
-      const response = await send(delivery.url, {
-        method: 'POST',
+      const status = await transport({
+        url: delivery.url,
+        body: delivery.body,
         headers: {
           'content-type': 'application/json',
           [ID_HEADER]: delivery.id,
           // Signed per attempt: a late retry must not look like an old, replayed message.
           [SIGNATURE_HEADER]: sign(delivery.secret, delivery.id, delivery.body, Math.floor(now() / 1000)),
         },
-        body: delivery.body,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(timeoutMs),
+        timeoutMs,
+        allowInternal,
       });
-      await response.body?.cancel();
-      attempts.push({ number, status: response.status });
-      if (response.ok) return { delivered: true, attempts };
-      retry = worthRetrying(response.status);
+      attempts.push({ number, status });
+      if (status >= 200 && status < 300) return { delivered: true, attempts };
+      retry = worthRetrying(status);
     } catch (error) {
       attempts.push({ number, error: error instanceof Error ? error.message : String(error) });
     }

@@ -48,13 +48,15 @@ if (!verdict.ok) return res.writeHead(401).end();
 | The receiver is down | Exponential backoff with full jitter |
 | The receiver says 400 or 401 | Not retried: it would say the same again |
 | A redirect to somewhere else | Not followed |
+| A URL that points into your own network (SSRF) | Only https to public addresses, checked at connect time |
+| A secret that is empty by mistake | Secrets under 16 bytes are refused |
 | Rotating the secret | Old and new are both accepted for a while |
 
 ## What you still have to do
 
 - **Remember handled ids** (a unique column is enough). Within the 5 minutes, only that stops a repeat.
 - **Keep failed deliveries** and send them again from a queue. `deliver` keeps nothing after it returns.
-- **Check the URL** if your users type it in: this library will post to whatever it is given, including addresses inside your network.
+- **Know the limit of the URL check**: it blocks private address ranges. An outbound proxy or firewall rule is still the stronger control. `allowInternal: true` turns the check off.
 
 ## Run it
 

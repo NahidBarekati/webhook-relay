@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { after, test } from 'node:test';
 import { backoff, deliver, ID_HEADER, sign, SIGNATURE_HEADER, verify } from '../src/index.ts';
 
-const secret = 'test-secret';
+const secret = 'test-secret-0123456789';
 const body = '{"event":"payment.confirmed","amount":"0.015"}';
 const header = sign(secret, 'evt_1', body, 1_000);
 const check = (over: Partial<Parameters<typeof verify>[0]> = {}) =>
@@ -19,7 +19,7 @@ test('a changed body, id, time or secret is refused', () => {
   assert.deepEqual(check({ body: body.replace('0.015', '15') }), bad);
   assert.deepEqual(check({ id: 'evt_2' }), bad);
   assert.deepEqual(check({ header: header.replace('t=1000', 't=1001') }), bad);
-  assert.deepEqual(check({ secrets: ['other'] }), bad);
+  assert.deepEqual(check({ secrets: ['another-secret-0123456789'] }), bad);
 });
 
 test('an old message is refused even with a genuine signature', () => {
@@ -28,7 +28,7 @@ test('an old message is refused even with a genuine signature', () => {
 });
 
 test('during rotation both secrets are accepted', () => {
-  assert.equal(check({ secrets: ['new-secret', secret] }).ok, true);
+  assert.equal(check({ secrets: ['new-secret-0123456789', secret] }).ok, true);
 });
 
 test('malformed headers are refused', () => {
@@ -60,7 +60,7 @@ const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
 const run = (answers: number[], maxAttempts = 4) => {
   statuses = answers;
   received = [];
-  return deliver({ id: 'evt_1', url, body, secret }, { maxAttempts, sleep: async () => {} });
+  return deliver({ id: 'evt_1', url, body, secret }, { maxAttempts, allowInternal: true, sleep: async () => {} });
 };
 
 test('it retries server errors and the receiver can verify each attempt', async () => {
@@ -100,7 +100,19 @@ test('it gives up after the last attempt', async () => {
 test('a network error is an attempt too', async () => {
   const outcome = await deliver(
     { id: 'evt_1', url, body, secret },
-    { maxAttempts: 2, sleep: async () => {}, fetch: async () => { throw new Error('connection reset'); } },
+    { maxAttempts: 2, sleep: async () => {}, transport: async () => { throw new Error('connection reset'); } },
   );
   assert.deepEqual(outcome.attempts.map((a) => a.error), ['connection reset', 'connection reset']);
+});
+
+test('by default it does not post into the local network', async () => {
+  for (const target of [url, 'https://127.0.0.1/h', 'https://[::1]/h', 'https://localhost/h', 'https://169.254.169.254/']) {
+    const outcome = await deliver({ id: 'evt_1', url: target, body, secret }, { maxAttempts: 1 });
+    assert.match(outcome.attempts[0]!.error!, /not allowed|internal address/, target);
+  }
+});
+
+test('a short secret signs nothing and verifies nothing', () => {
+  assert.throws(() => sign('', 'evt_1', body, 1));
+  assert.equal(check({ secrets: [''] }).ok, false);
 });

@@ -12,6 +12,7 @@ const hmac = (secret: string, id: string, timestamp: number, body: string) =>
 
 /** The signature header of one delivery attempt. `seconds` is the time of this attempt. */
 export function sign(secret: string, id: string, body: string, seconds: number): string {
+  if (Buffer.byteLength(secret) < 16) throw new Error('The secret must be at least 16 bytes.');
   if (!id || id.includes('.')) throw new Error('An id is needed, without dots.');
   return `t=${seconds},v1=${hmac(secret, id, seconds, body)}`;
 }
@@ -34,7 +35,8 @@ export function verify(options: {
 
   const timestamp = Number(match[1]);
   const given = Buffer.from(match[2]!, 'hex');
-  const genuine = secrets.some((secret) => timingSafeEqual(given, Buffer.from(hmac(secret, id, timestamp, body), 'hex')));
+  // An empty or short secret (a missing environment variable) must never verify anything.
+  const genuine = secrets.filter((secret) => Buffer.byteLength(secret) >= 16).some((secret) => timingSafeEqual(given, Buffer.from(hmac(secret, id, timestamp, body), 'hex')));
   if (!genuine) return { ok: false, reason: 'bad-signature' };
   if (Math.abs(now - timestamp) > toleranceSeconds) return { ok: false, reason: 'too-old' };
   return { ok: true, id };

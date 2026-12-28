@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { deliver, ID_HEADER, SIGNATURE_HEADER, verify } from '../src/index.ts';
 
-const secret = 'demo-secret';
+const secret = 'demo-secret-0123456789';
 let calls = 0;
 
 const server = createServer((req, res) => {
@@ -25,6 +25,6 @@ const server = createServer((req, res) => {
 
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
-const outcome = await deliver({ id: 'evt_1', url, secret, body: '{"event":"payment.confirmed"}' }, { baseDelayMs: 200 });
+const outcome = await deliver({ id: 'evt_1', url, secret, body: '{"event":"payment.confirmed"}' }, { baseDelayMs: 200, allowInternal: true });
 console.log(`sender: ${outcome.delivered ? 'delivered' : 'failed'} after ${outcome.attempts.length} attempts`);
 server.close();
